@@ -1,0 +1,7 @@
+`verilator_config
+// Code coverage is collected on the design only; the UVM library and the
+// testbench (incl. bound SVA checkers) are excluded so the numbers mean
+// "how much of the RTL ran". Note: "coverage_off" + "coverage_on -file"
+// does not re-enable files in Verilator 5.054, so exclusions are listed.
+coverage_off -file "*/uvm-core/*"
+coverage_off -file "*/tb/*"

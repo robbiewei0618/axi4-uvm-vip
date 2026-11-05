@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      bug_hunt:
+        description: Run the full bug-injection campaign
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: RTL lint (verilator -Wall)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-verilator
+      - run: make -C sim lint
+
+  regression:
+    name: UVM regression (Verilator 5.054)
+    runs-on: ubuntu-24.04
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-verilator
+      - name: Fetch UVM 2020.3.1
+        run: make -C sim deps > /dev/null
+      - name: Regression (all tests x 2 seeds, with RTL coverage)
+        run: python3 scripts/run_regression.py --seeds 2 --jobs $(nproc) --cov
+      - name: Publish summary
+        if: always()
+        run: cat sim/regression/golden/summary.md >> $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-logs
+          path: |
+            sim/regression/golden/*.log
+            sim/regression/golden/*.json
+            sim/regression/golden/*.md
+          retention-days: 14
+
+  bug-injection:
+    name: Mutant - ${{ matrix.bug }}
+    runs-on: ubuntu-24.04
+    needs: regression
+    if: github.event_name == 'workflow_dispatch' && inputs.bug_hunt
+    strategy:
+      fail-fast: false
+      matrix:
+        bug: [BUG_WRAP_MASK, BUG_FIXED_AS_INCR, BUG_NARROW_INCR, BUG_W_ORDER, BUG_B_EARLY,
+              BUG_BID, BUG_SAME_ID_ORDER, BUG_RLAST_EARLY, BUG_DECERR, TB_BUG_4K, TB_BUG_STRB]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-verilator
+      - run: make -C sim deps > /dev/null
+      - name: Mutant must FAIL the detection suite
+        run: python3 scripts/bug_hunt.py --skip-golden --bugs ${{ matrix.bug }}
