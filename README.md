@@ -192,6 +192,20 @@ docs/                    vplan.md, results.md, bug_log.md, bug_injection.md
   UVM DPI), `+VERBOSITY=` instead of `+UVM_VERBOSITY`, and weights only on
   selector variables (see the bug log).
 
+## Known limitations
+
+- **Master VIP only.** There is no reusable slave agent; the DUT is the slave.
+- **No exclusive access.** AxLOCK is held 0 (SVA M12); EXOKAY is never expected.
+- **The SVA aux model assumes the slave does not accept W data before its AW**
+  (true for this slave). A general-purpose checker would need to buffer early
+  W beats, as the monitor already does.
+- **The memory model is exactly as permissive as AXI.** A read overlapping an
+  in-flight write may legally return either value, so a slave that always
+  returned the older value would pass. That is correct behaviour, not a gap,
+  but it means read-after-write ordering is only checked once the write's
+  beats are complete.
+- **Questa / VCS / Xcelium targets are not exercised by CI**; only Verilator 5.054 is.
+
 ## License
 
 MIT. UVM (Apache-2.0) is fetched at build time.
