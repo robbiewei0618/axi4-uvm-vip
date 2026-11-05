@@ -202,8 +202,8 @@ docs/                    vplan.md, results.md, bug_log.md, bug_injection.md
 - **The memory model is exactly as permissive as AXI.** A read overlapping an
   in-flight write may legally return either value, so a slave that always
   returned the older value would pass. That is correct behaviour, not a gap,
-  but it means read-after-write ordering is only checked once the write's
-  beats are complete.
+  but it means read-after-write visibility is enforced only for write beats
+  accepted *before* the read's AR handshake.
 - **Questa / VCS / Xcelium targets are not exercised by CI**; only Verilator 5.054 is.
 
 ## License
