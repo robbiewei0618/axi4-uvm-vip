@@ -1,0 +1,22 @@
+# simulation outputs
+sim/build*/
+sim/work/
+sim/logs/
+sim/cov*/
+obj_dir/
+*.vcd
+*.fst
+*.log
+coverage*.dat
+*.info
+# third-party checkouts fetched by the Makefile
+third_party/uvm-core/
+# misc
+__pycache__/
+.DS_Store
+sim/regression/
+sim/bug_hunt.out
+sim/coverage.info
+sim/cov_annotated/
+sim/dpi/
+sim/*.out
