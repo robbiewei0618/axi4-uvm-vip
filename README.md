@@ -59,6 +59,12 @@ Details: [regression summary](docs/results.md) · [mutation campaign](docs/bug_i
   cannot mask a bug.
 - **Mutation testing of the DUT *and* the VIP** — 9 slave mutants and 2 VIP
   mutants; the bound SVA catches the testbench breaking the protocol too.
+- **Coverage-closure study ([ml/](ml/README.md))** — every stimulus distribution
+  becomes a knob (576 settings); 3,606 simulations compare a learned per-bin
+  hit model with seed-only regression, random settings and a bandit. Varying
+  the knobs reaches 100 % of 300 bins in ~31 runs where the default test
+  rarely gets there in 60; the model is ahead only over the first few runs,
+  but explains which knob drives each hole.
 
 ## What the bring-up found ([docs/bug_log.md](docs/bug_log.md))
 
@@ -145,6 +151,7 @@ flowchart LR
 | `axi4_race_test` | concurrent reads and writes to the same 64-byte windows |
 | `axi4_backpressure_test` | 20 % READY with frequent stalls |
 | `axi4_full_test` | all of the above in one run (coverage closure) |
+| `axi4_knob_test` | 30 bursts whose every distribution is set by `+K_*` knobs, plus deeper cross coverage; used by [ml/](ml/README.md) |
 
 ## Quick start
 
@@ -173,6 +180,7 @@ tb/seq/ tb/tests/        sequences and test library
 sim/Makefile             Verilator flow (+ Questa / VCS / Xcelium targets, not CI-tested)
 scripts/                 run_regression.py, bug_hunt.py, cov_summary.py, update_readme.py
 docs/                    vplan.md, results.md, bug_log.md, bug_injection.md
+ml/                      coverage-closure study: knob sweep, strategies, results
 ```
 
 ## Design notes

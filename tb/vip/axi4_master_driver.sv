@@ -213,14 +213,22 @@ class axi4_master_driver extends uvm_driver #(axi4_txn);
     end
   endtask
 
-  // a transaction that never completes becomes a FATAL, not a hang
+  // a bus that stops moving becomes a FATAL, not a hang. Progress is any
+  // handshake on any channel: counting only completed bursts gave false
+  // timeouts when several 256-beat reads interleaved under heavy RREADY
+  // back-pressure (found by the knob sweep in ml/).
+  local function bit bus_moved();
+    return (vif.awvalid && vif.awready) || (vif.wvalid && vif.wready) || (vif.bvalid && vif.bready) ||
+           (vif.arvalid && vif.arready) || (vif.rvalid && vif.rready);
+  endfunction
+
   task automatic watchdog();
     int unsigned last = 0;
     forever begin
       @(vif.drv_cb);
-      if (outstanding == 0 || outstanding != last) idle_cycles = 0;
+      if (outstanding == 0 || outstanding != last || bus_moved()) idle_cycles = 0;
       else if (++idle_cycles > timeout_cycles)
-        `uvm_fatal("AXI4_TIMEOUT", $sformatf("%0d transactions made no progress for %0d cycles",
+        `uvm_fatal("AXI4_TIMEOUT", $sformatf("%0d transactions, no handshake on any channel for %0d cycles",
                    outstanding, timeout_cycles))
       last = outstanding;
     end
