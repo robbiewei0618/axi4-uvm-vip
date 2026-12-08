@@ -16,6 +16,19 @@
 // The address-generation logic here is deliberately written independently
 // of the testbench's (tb/vip/axi4_txn.sv) so a shared mistake cannot mask a
 // bug. BUG_* defines inject mutants for scripts/bug_hunt.py.
+//
+// Read/write timing (what the testbench's read check relies on): on the
+// clock r_launch is high the R register loads mem_read(); RAM writes from a
+// W handshake on that same clock land after it (read-before-write). RVALID
+// is seen high from the next clock on and RDATA is frozen until RREADY.
+//
+// Reset: ARESETn clears the AXI protocol state (queues, slots, outputs,
+// LFSR); RAM contents are KEPT, like an SRAM macro without a clear port.
+//
+// Mutation bookkeeping: the newer BUG_* mutants count, in simulation only,
+// how often the bug was triggered and how often that changed the data the
+// master sees, and print it as "BUG-ACTIVATION ..." at the end - so a mutant
+// that survives can be told apart from one the tests never exposed.
 //=============================================================================
 module axi4_mem_slave
   import axi4_pkg::*;
@@ -176,6 +189,20 @@ module axi4_mem_slave
   logic [SW:0]       bs_count;
   logic [SW-1:0]     b_sel;
 
+`ifdef BUG_TORN_READ
+  // BUG: the upper half-word of every RAM write lands one clock late, so a
+  // read in that clock sees new low bytes next to old high bytes
+  localparam logic [STRB_W-1:0] WRITE_NOW = 4'b0011;
+  logic              torn_pending;
+  logic [ADDR_W-3:0] torn_word;
+  logic [STRB_W-1:0] torn_strb;
+  logic [DATA_W-1:0] torn_data;
+  int unsigned       bug_triggered, bug_effective;
+  final $display("BUG-ACTIVATION BUG_TORN_READ triggered=%0d effective=%0d", bug_triggered, bug_effective);
+`else
+  localparam logic [STRB_W-1:0] WRITE_NOW = '1;     // every byte lane is written at the W handshake
+`endif
+
   logic aw_hs, w_hs, b_hs;
   assign awready = (awq_count < (SW+1)'(MAX_OUT)) && aw_go;
   assign wready  = (awq_count != 0) && (bs_count < (SW+1)'(MAX_OUT)) && w_go;
@@ -216,6 +243,9 @@ module axi4_mem_slave
       w_beat    <= '0;
       b_seq_ctr <= '0;
       for (int i = 0; i < MAX_OUT; i++) bs_valid[i] <= 1'b0;
+`ifdef BUG_TORN_READ
+      torn_pending <= 1'b0;
+`endif
     end else begin
       // AW enqueue
       if (aw_hs) begin
@@ -228,11 +258,27 @@ module axi4_mem_slave
         awq_resp [awq_tail] <= region_resp(awaddr, 1'b1);
         awq_tail <= awq_tail + 1'b1;
       end
+`ifdef BUG_TORN_READ
+      torn_pending <= 1'b0;
+      if (torn_pending)
+        for (int i = 0; i < STRB_W; i++)
+          if (torn_strb[i] && !WRITE_NOW[i]) ram[torn_word][8*i +: 8] <= torn_data[8*i +: 8];
+`endif
       // W beat
       if (w_hs) begin
+`ifdef BUG_W_DROP
+        if (awq_resp[w_ent] == RESP_OKAY && !b_hs) begin    // BUG: a B handshake on the same clock drops the write
+`else
         if (awq_resp[w_ent] == RESP_OKAY) begin
+`endif
           for (int i = 0; i < STRB_W; i++)
-            if (wstrb[i]) ram[awq_addr[w_ent][ADDR_W-1:2]][8*i +: 8] <= wdata[8*i +: 8];
+            if (wstrb[i] && WRITE_NOW[i]) ram[awq_addr[w_ent][ADDR_W-1:2]][8*i +: 8] <= wdata[8*i +: 8];
+`ifdef BUG_TORN_READ
+          torn_pending <= 1'b1;
+          torn_word    <= awq_addr[w_ent][ADDR_W-1:2];
+          torn_strb    <= wstrb;
+          torn_data    <= wdata;
+`endif
         end
         awq_addr[w_ent] <= next_addr(awq_addr[w_ent], awq_size[w_ent], awq_burst[w_ent], awq_wmask[w_ent]);
         if (w_last_beat) begin
@@ -258,6 +304,21 @@ module axi4_mem_slave
       if (b_hs) bs_valid[b_sel] <= 1'b0;
     end
   end
+
+`ifdef BUG_W_DROP
+  int unsigned bug_triggered, bug_effective;
+  /* verilator lint_off BLKSEQ */  // simulation-only counters
+  always @(posedge aclk) if (w_hs && b_hs && awq_resp[w_ent] == RESP_OKAY && wstrb != '0) begin
+    bug_triggered++;
+    for (int i = 0; i < STRB_W; i++)
+      if (wstrb[i] && ram[awq_addr[w_ent][ADDR_W-1:2]][8*i +: 8] != wdata[8*i +: 8]) begin
+        bug_effective++;                       // the dropped write would have changed memory
+        break;
+      end
+  end
+  /* verilator lint_on BLKSEQ */
+  final $display("BUG-ACTIVATION BUG_W_DROP triggered=%0d effective=%0d", bug_triggered, bug_effective);
+`endif
 
   always_comb begin
     bs_count = '0;
@@ -374,8 +435,59 @@ module axi4_mem_slave
     end
   end
 
-  logic r_launch;
+  logic r_launch;                       // this clock reads memory into the R register
   assign r_launch = (!rvalid || r_hs) && r_found && r_go;
+
+`ifdef BUG_RDATA_REFRESH
+  // BUG: while a beat waits for RREADY the data register keeps reloading from
+  // RAM, so RDATA changes under RVALID
+  logic [ADDR_W-1:0] r_data_addr;
+  int unsigned       bug_triggered, bug_effective;
+  /* verilator lint_off BLKSEQ */  // simulation-only counters
+  always @(posedge aclk) if (rvalid && !rready) begin
+    bug_triggered++;
+    if (mem_read(r_data_addr) != rdata) bug_effective++;
+  end
+  /* verilator lint_on BLKSEQ */
+  final $display("BUG-ACTIVATION BUG_RDATA_REFRESH triggered=%0d effective=%0d", bug_triggered, bug_effective);
+`endif
+`ifdef BUG_STALE_READ
+  // BUG: a one-word read buffer is reused when the next launch hits the same
+  // word, but RAM writes never invalidate it, so a read can return stale data
+  logic              rbuf_valid;
+  logic [ADDR_W-3:0] rbuf_word;
+  logic [DATA_W-1:0] rbuf_data;
+  logic              rbuf_hit;
+  assign rbuf_hit = rbuf_valid && (rbuf_word == rs_addr[r_pick][ADDR_W-1:2]);
+  int unsigned       bug_triggered, bug_effective;
+  /* verilator lint_off BLKSEQ */  // simulation-only counters
+  always @(posedge aclk) if (r_launch && rbuf_hit) begin
+    bug_triggered++;
+    if (rbuf_data != mem_read(rs_addr[r_pick])) bug_effective++;
+  end
+  /* verilator lint_on BLKSEQ */
+  final $display("BUG-ACTIVATION BUG_STALE_READ triggered=%0d effective=%0d", bug_triggered, bug_effective);
+`endif
+`ifdef BUG_R_DUP
+  int unsigned bug_triggered;
+  /* verilator lint_off BLKSEQ */  // simulation-only counters
+  always @(posedge aclk) if (r_hs && !r_launch && lfsr[9] && lfsr[1]) bug_triggered++;
+  /* verilator lint_on BLKSEQ */
+  final $display("BUG-ACTIVATION BUG_R_DUP triggered=%0d effective=%0d", bug_triggered, bug_triggered);
+`endif
+`ifdef BUG_TORN_READ
+  /* verilator lint_off BLKSEQ */  // simulation-only counters
+  always @(posedge aclk)
+    if (r_launch && torn_pending && rs_addr[r_pick][ADDR_W-1:2] == torn_word) begin
+      bug_triggered++;
+      for (int i = 0; i < STRB_W; i++)
+        if (torn_strb[i] && !WRITE_NOW[i] && ram[torn_word][8*i +: 8] != torn_data[8*i +: 8]) begin
+          bug_effective++;                     // the read loads a half-updated word
+          break;
+        end
+    end
+  /* verilator lint_on BLKSEQ */
+`endif
 
   always_ff @(posedge aclk or negedge aresetn) begin
     if (!aresetn) begin
@@ -388,6 +500,9 @@ module axi4_mem_slave
       rdata       <= '0;
       rresp       <= RESP_OKAY;
       rlast       <= 1'b0;
+`ifdef BUG_STALE_READ
+      rbuf_valid  <= 1'b0;
+`endif
     end else begin
       for (int i = 0; i < MAX_OUT; i++)
         if (rs_valid[i] && rs_wait[i] != 0) rs_wait[i] <= rs_wait[i] - 1'b1;
@@ -405,11 +520,29 @@ module axi4_mem_slave
         r_seq_ctr         <= r_seq_ctr + 1'b1;
       end
 
+`ifdef BUG_R_DUP
+      if (r_hs && !r_launch && !(lfsr[9] && lfsr[1])) rvalid <= 1'b0;  // BUG: sometimes the beat is sent twice
+`else
       if (r_hs && !r_launch) rvalid <= 1'b0;
+`endif
+`ifdef BUG_RDATA_REFRESH
+      if (rvalid && !rready) rdata <= mem_read(r_data_addr);
+`endif
       if (r_launch) begin
         rvalid <= 1'b1;
         rid    <= rs_id[r_pick];
         rdata  <= mem_read(rs_addr[r_pick]);
+`ifdef BUG_RDATA_REFRESH
+        r_data_addr <= rs_addr[r_pick];
+`endif
+`ifdef BUG_STALE_READ
+        if (rbuf_hit) rdata <= rbuf_data;
+        else begin
+          rbuf_valid <= (rs_addr[r_pick] < RAM_END);
+          rbuf_word  <= rs_addr[r_pick][ADDR_W-1:2];
+          rbuf_data  <= mem_read(rs_addr[r_pick]);
+        end
+`endif
         rresp  <= region_resp(rs_addr[r_pick], 1'b0);
 `ifdef BUG_RLAST_EARLY
         rlast  <= (rs_left[r_pick] <= 8'd1);                  // BUG: RLAST one beat early

@@ -7,6 +7,7 @@ environment (Verilator).
   python3 scripts/run_regression.py --seeds 5 --jobs 4
   python3 scripts/run_regression.py --tests axi4_random_test --num-txns 5000
   python3 scripts/run_regression.py --bug BUG_WRAP_MASK   # run against a mutant
+  python3 scripts/run_regression.py --cov                 # + RTL line/branch/toggle coverage
 
 A run passes only if the log contains "*** TEST PASSED ***" and zero
 UVM_ERROR / UVM_FATAL. Results go to sim/regression/<tag>/ as per-run logs,
@@ -34,12 +35,17 @@ TESTS = {
     "axi4_ooo_test":          None,
     "axi4_race_test":         None,
     "axi4_backpressure_test": None,
-    "axi4_full_test":         None,   # everything in one run: coverage closure
+    "axi4_read_wait_test":    None,
+    "axi4_reset_test":        None,
+    "axi4_full_test":         None,   # everything in one run, in phases: coverage closure
 }
 
 RE_SEV   = re.compile(r"^(UVM_ERROR|UVM_FATAL)\s*:\s*(\d+)", re.M)
 RE_COV   = re.compile(r"\[COV\] (.+?) coverage: ([\d.]+)%")
 RE_MEMSB = re.compile(r"\[MEM_SB\] checked (\d+) writes, (\d+) reads \((\d+) beats, (\d+) bytes, (\d+) in read/write race windows\)")
+RE_SB2   = re.compile(r"read check=(\S+) race_beats=(\d+) waited_beats=(\d+) late_write_beats=(\d+) "
+                      r"whitebox_beats=(\d+) same_clock_rw=(\d+) longest_read=(\d+)ns history=\d+ns "
+                      r"resets=(\d+) bytes_from_before_reset=(\d+)")
 RE_MON   = re.compile(r"observed \d+ writes \((\d+) reordered\), \d+ reads \((\d+) reordered, (\d+) interleaved\)")
 RE_SVA   = re.compile(r"\[(AXI4)-SVA\] ([\w-]+):")
 RE_FIRST = re.compile(r"^(?:UVM_ERROR|UVM_FATAL) \S+ @ \d+: \S+ (\[\w+\].*)$"
@@ -47,14 +53,16 @@ RE_FIRST = re.compile(r"^(?:UVM_ERROR|UVM_FATAL) \S+ @ \d+: \S+ (\[\w+\].*)$"
 RE_SIMT  = re.compile(r"\$finish at ([\d.]+)(\w+);")
 
 
-def build_dir(bug: str | None, cov: bool = False) -> Path:
-    return SIM / ("build" + (f"_{bug}" if bug else "") + ("_cov" if cov else ""))
+def build_dir(bug: str | None, cov: bool = False, no_sva: bool = False) -> Path:
+    return SIM / ("build" + (f"_{bug}" if bug else "") + ("_nosva" if no_sva else "") + ("_cov" if cov else ""))
 
 
-def build(bug: str | None, jobs: int, cov: bool = False) -> None:
+def build(bug: str | None, jobs: int, cov: bool = False, no_sva: bool = False) -> None:
     cmd = ["make", "-C", str(SIM), "build", f"JOBS={jobs}"]
     if bug:
         cmd.append(f"BUG={bug}")
+    if no_sva:
+        cmd.append("NO_SVA=1")
     if cov:
         cmd.append("COV=1")
     print(f"[build] {' '.join(cmd)}", flush=True)
@@ -75,6 +83,9 @@ def parse_log(text: str) -> dict:
         "fatals": sev.get("UVM_FATAL", 0),
         "coverage": {name: float(p) for name, p in RE_COV.findall(text)},
         "writes": 0, "reads": 0, "beats": 0, "bytes": 0, "race_bytes": 0,
+        "read_check": None, "race_beats": 0, "waited_beats": 0, "late_write_beats": 0,
+        "whitebox_beats": 0, "same_clock_rw": 0, "longest_read_ns": 0, "resets": 0,
+        "bytes_from_before_reset": 0,
         "wr_reordered": 0, "rd_reordered": 0, "rd_interleaved": 0,
         "sva": sorted({f"{a}-{b}" for a, b in RE_SVA.findall(text)}),
         "first_error": None,
@@ -83,6 +94,11 @@ def parse_log(text: str) -> dict:
     if m := RE_MEMSB.search(text):
         (res["writes"], res["reads"], res["beats"], res["bytes"],
          res["race_bytes"]) = (int(g) for g in m.groups())
+    if m := RE_SB2.search(text):
+        res["read_check"] = m.group(1)
+        (res["race_beats"], res["waited_beats"], res["late_write_beats"], res["whitebox_beats"],
+         res["same_clock_rw"], res["longest_read_ns"], res["resets"],
+         res["bytes_from_before_reset"]) = (int(g) for g in m.groups()[1:])
     if m := RE_MON.search(text):
         res["wr_reordered"], res["rd_reordered"], res["rd_interleaved"] = (int(g) for g in m.groups())
     if m := RE_FIRST.search(text):
@@ -96,12 +112,13 @@ def parse_log(text: str) -> dict:
 
 
 def run_one(simv: Path, outdir: Path, test: str, seed: int, num_ops: int | None,
-            timeout: int) -> dict:
-    log = outdir / f"{test}_s{seed}.log"
+            timeout: int, plusargs: list[str] | None = None, label: str = "") -> dict:
+    log = outdir / f"{test}_s{seed}{label}.log"
     args = [str(simv), f"+UVM_TESTNAME={test}", f"+verilator+seed+{seed}",
-            "+VERBOSITY=LOW", f"+verilator+coverage+file+{outdir}/cov_{test}_s{seed}.dat"]
+            "+VERBOSITY=LOW", f"+verilator+coverage+file+{outdir}/cov_{test}_s{seed}{label}.dat"]
     if num_ops:
         args.append(f"+NUM_TXNS={num_ops}")
+    args += plusargs or []
     t0 = time.time()
     try:
         r = subprocess.run(args, cwd=simv.parent, stdout=subprocess.PIPE,
@@ -163,18 +180,24 @@ def main() -> int:
     total_wall = time.time() - t0
 
     n_pass = sum(r["passed"] for r in results)
+    total = lambda key: sum(r[key] for r in results)
     summary = {
         "tag": tag, "bug": args.bug, "runs": len(results), "passed": n_pass,
         "failed": len(results) - n_pass, "wall_s": round(total_wall, 1),
         "bursts_checked": sum(r["writes"] + r["reads"] for r in results),
-        "bytes_checked": sum(r["bytes"] for r in results),
-        "race_bytes": sum(r["race_bytes"] for r in results),
-        "rd_reordered": sum(r["rd_reordered"] for r in results),
-        "rd_interleaved": sum(r["rd_interleaved"] for r in results),
-        "wr_reordered": sum(r["wr_reordered"] for r in results),
+        "bytes_checked": total("bytes"),
+        "race_bytes": total("race_bytes"),
+        "race_beats": total("race_beats"),
+        "waited_beats": total("waited_beats"),
+        "late_write_beats": total("late_write_beats"),
+        "whitebox_beats": total("whitebox_beats"),
+        "same_clock_rw": total("same_clock_rw"),
+        "longest_read_ns": max((r["longest_read_ns"] for r in results), default=0),
+        "rd_reordered": total("rd_reordered"),
+        "rd_interleaved": total("rd_interleaved"),
+        "wr_reordered": total("wr_reordered"),
         "results": results,
     }
-    (outdir / "results.json").write_text(json.dumps(summary, indent=2))
 
     lines = [f"# Regression `{tag}`", "",
              f"**{n_pass}/{len(results)} passed** in {total_wall:.0f}s wall  |  "
@@ -182,15 +205,22 @@ def main() -> int:
              f"checked ({summary['race_bytes']:,} inside read/write race windows)  |  "
              f"{summary['rd_reordered']:,} reads / {summary['wr_reordered']:,} writes returned out of order, "
              f"{summary['rd_interleaved']:,} reads interleaved", "",
-             "| Test | Seed | Result | Bursts | Read bytes | Race bytes | RD reord. | WR reord. | Interleaved | Burst cov | Race cov | Sim time | Wall |",
-             "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+             f"Read check: {summary['race_beats']:,} beats had more than one legal value, "
+             f"{summary['waited_beats']:,} beats waited for RREADY and {summary['late_write_beats']:,} of them "
+             f"had their word written while waiting; {summary['whitebox_beats']:,} RAM beats matched the exact "
+             f"white-box value ({summary['same_clock_rw']:,} read and written on the same clock); "
+             f"longest read {summary['longest_read_ns']:,} ns (history kept 200,000 ns).", "",
+             "| Test | Seed | Result | Bursts | Read bytes | Race beats | Late-write beats | RD reord. | WR reord. | "
+             "Interleaved | Burst cov | Strobe cov | Handshake cov | Race cov | Sim time | Wall |",
+             "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for r in results:
         c = r["coverage"]
         lines.append(f"| {r['test']} | {r['seed']} | {'PASS' if r['passed'] else '**FAIL**'} | "
-                     f"{r['writes'] + r['reads']:,} | {r['bytes']:,} | {r['race_bytes']:,} | "
-                     f"{r['rd_reordered']:,} | {r['wr_reordered']:,} | {r['rd_interleaved']:,} | "
-                     f"{c.get('AXI4 burst', 0):.1f}% | {c.get('Read/write race', 0):.1f}% | "
-                     f"{r['sim_time'] or '-'} | {r['wall']}s |")
+                     f"{r['writes'] + r['reads']:,} | {r['bytes']:,} | {r['race_beats']:,} | "
+                     f"{r['late_write_beats']:,} | {r['rd_reordered']:,} | {r['wr_reordered']:,} | "
+                     f"{r['rd_interleaved']:,} | {c.get('AXI4 burst', 0):.1f}% | "
+                     f"{c.get('AXI4 write-strobe', 0):.1f}% | {c.get('AXI4 handshake', 0):.1f}% | "
+                     f"{c.get('Read/write race', 0):.1f}% | {r['sim_time'] or '-'} | {r['wall']}s |")
     fails = [r for r in results if not r["passed"]]
     if fails:
         lines += ["", "## Failures", ""]
@@ -199,12 +229,13 @@ def main() -> int:
                          f"- {r['first_error']}")
     if args.cov:
         dats = sorted(str(p) for p in outdir.glob("*.dat"))
-        info = outdir / "coverage.info"
-        subprocess.run(["verilator_coverage", "--write-info", str(info), *dats], check=True,
-                       stdout=subprocess.DEVNULL)
-        table = subprocess.run([sys.executable, str(ROOT / "scripts" / "cov_summary.py"), str(info)],
+        cov_json = outdir / "code_coverage.json"
+        table = subprocess.run([sys.executable, str(ROOT / "scripts" / "cov_summary.py"),
+                                "--json", str(cov_json), *dats],
                                stdout=subprocess.PIPE, text=True, check=True).stdout
+        summary["code_coverage"] = json.loads(cov_json.read_text())
         lines += ["", "## RTL code coverage (merged over all runs)", "", table.rstrip()]
+    (outdir / "results.json").write_text(json.dumps(summary, indent=2))
     (outdir / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     return 0 if not fails else 1

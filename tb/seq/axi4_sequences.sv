@@ -45,6 +45,18 @@ class axi4_base_seq extends uvm_sequence #(axi4_txn);
     send(t);
   endtask
 
+  // single full-word write of a chosen value (data that must differ from the
+  // word's previous contents, so a wrong old/new choice is always visible)
+  task send_word_write(bit [3:0] id, bit [15:0] addr, bit [31:0] value);
+    axi4_txn t = axi4_txn::type_id::create("t");
+    t.dir = AXI4_WRITE; t.id = id; t.addr = addr; t.len = 0; t.size = 3'd2; t.burst = 2'b01;
+    t.cache = 4'b0011; t.prot = 3'($urandom()); t.qos = 4'($urandom()); t.addr_delay = 0;
+    t.post_randomize();
+    t.data[0] = value;
+    t.strb[0] = 4'hF;
+    send(t);
+  endtask
+
   task write_then_read(bit [3:0] id, bit [15:0] addr, int unsigned beats, bit [2:0] size, bit [1:0] burst);
     send_directed(AXI4_WRITE, id, addr, beats, size, burst);
     wait_all();
@@ -146,6 +158,35 @@ class axi4_race_seq extends axi4_base_seq;
     for (int unsigned i = 0; i < num_txns; i++) begin
       bit [15:0] lo = 16'h0800 + 16'((i / 50) * 256);
       send_random(($urandom_range(1)) ? AXI4_WRITE : AXI4_READ, PROF_WINDOW, lo, lo + 16'h003F);
+    end
+    wait_all();
+  endtask
+endclass
+
+//----------------------------------------------------------------------------
+// read data waits on the bus while the same word is written: one single-beat
+// read and three single-beat writes to one word, issued together. With RREADY
+// mostly low (set by the test) some writes land before the slave reads memory
+// (either value is legal) and some land while the beat waits for RREADY
+// (the beat must keep its old value) - the case the first-RVALID window adds.
+// Every write stores {4{counter}} with a fresh counter, so each write changes
+// all four bytes of the word: an old/new mix-up or a torn word is never
+// hidden by equal data.
+//----------------------------------------------------------------------------
+class axi4_read_wait_seq extends axi4_base_seq;
+  `uvm_object_utils(axi4_read_wait_seq)
+  int unsigned rounds = 200;
+  function new(string name = "axi4_read_wait_seq"); super.new(name); endfunction
+  task body();
+    bit [7:0] counter = 8'h01;
+    for (int unsigned r = 0; r < rounds; r++) begin
+      bit [15:0] a = 16'h0C00 + 16'((r % 16) * 4);
+      send_directed(AXI4_READ, 4'h1, a, 1, 3'd2, 2'b01);
+      repeat (3) begin
+        send_word_write(4'h2, a, {4{counter}});
+        counter++;
+      end
+      if (r % 2 == 1) wait_all();
     end
     wait_all();
   endtask

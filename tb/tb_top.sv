@@ -7,11 +7,17 @@ module tb_top;
   import uvm_pkg::*;
   import axi4_test_pkg::*;
 
-  logic clk = 1'b0, rst_n = 1'b0;
+  logic clk = 1'b0;
   always #5 clk = ~clk;
+
+  // reset: 5 clocks at power-on, plus any pulse a test requests (tb_reset_if)
+  logic por_done = 1'b0;
+  logic rst_n;
+  tb_reset_if rst_ctrl (.aclk(clk));
+  assign rst_n = por_done && !rst_ctrl.reset_req;
   initial begin
     repeat (5) @(posedge clk);
-    rst_n <= 1'b1;
+    por_done <= 1'b1;
   end
 
   axi4_if #(.ID_W(4), .ADDR_W(16), .DATA_W(32)) bus (.aclk(clk), .aresetn(rst_n));
@@ -36,8 +42,14 @@ module tb_top;
     .rresp(bus.rresp), .rlast(bus.rlast)
   );
 
+  // white-box probe for the optional exact read check (not part of the VIP)
+  axi4_slave_probe_if probe (.aclk(clk), .aresetn(rst_n));
+  assign probe.r_launch = dut.r_launch;
+
   initial begin
     uvm_config_db#(virtual axi4_if)::set(null, "uvm_test_top.env.agent.*", "vif", bus);
+    uvm_config_db#(virtual axi4_slave_probe_if)::set(null, "uvm_test_top.env.probe_mon", "probe_vif", probe);
+    uvm_config_db#(virtual tb_reset_if)::set(null, "uvm_test_top", "rst_ctrl", rst_ctrl);
     if ($test$plusargs("WAVES")) begin
       $dumpfile("waves.fst");
       $dumpvars(0, tb_top);
@@ -46,4 +58,8 @@ module tb_top;
   end
 endmodule : tb_top
 
+// NO_SVA builds the environment without the protocol checker, to show what
+// the scoreboard alone catches (mutation ablation only)
+`ifndef NO_SVA
 bind axi4_mem_slave axi4_protocol_checker #(.ID_W(4), .ADDR_W(16), .DATA_W(32)) u_axi4_sva (.*);
+`endif

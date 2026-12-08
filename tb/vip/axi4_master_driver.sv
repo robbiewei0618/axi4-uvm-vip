@@ -14,6 +14,12 @@
 //
 // Every thread only drives on clocking-block events (a drive between events
 // is deferred and can be lost - see the fp32-axi4lite-uvm bug log).
+//
+// Reset: when ARESETn falls the channel threads are killed, the bus is
+// idled, every queued or in-flight burst is completed as 'aborted' (so the
+// sequences waiting on it move on), the per-ID queues and the outstanding
+// count are cleared, and the threads restart after ARESETn rises. Bursts the
+// sequencer hands over during reset wait until it ends.
 //=============================================================================
 class axi4_master_driver extends uvm_driver #(axi4_txn);
   `uvm_component_utils(axi4_master_driver)
@@ -30,6 +36,8 @@ class axi4_master_driver extends uvm_driver #(axi4_txn);
   local axi4_txn rd_wait[16][$];        // per ID, AR order
   local int unsigned outstanding;
   local int unsigned idle_cycles;
+  local bit          in_reset;
+  int unsigned       n_aborted;            // bursts dropped by resets
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -51,14 +59,52 @@ class axi4_master_driver extends uvm_driver #(axi4_txn);
     @(vif.drv_cb);
     fork
       dispatch();
-      aw_thread();
-      w_thread();
-      ar_thread();
-      b_thread();
-      r_thread();
-      watchdog();
-    join
+    join_none
+    forever begin
+      // channel threads run until ARESETn falls
+      fork begin
+        fork
+          aw_thread();
+          w_thread();
+          ar_thread();
+          b_thread();
+          r_thread();
+          watchdog();
+          @(negedge vif.aresetn);
+        join_any
+        disable fork;
+      end join
+      handle_reset();
+    end
   endtask
+
+  // The slave forgets everything in flight on reset; so does the master.
+  local task handle_reset();
+    int unsigned n = 0;
+    in_reset = 1;
+    vif.drive_idle();
+    foreach (wr_wait[i]) foreach (wr_wait[i][k]) begin abort(wr_wait[i][k]); n++; end
+    foreach (rd_wait[i]) foreach (rd_wait[i][k]) begin abort(rd_wait[i][k]); n++; end
+    foreach (wr_wait[i]) wr_wait[i].delete();
+    foreach (rd_wait[i]) rd_wait[i].delete();
+    aw_q.delete(); w_q.delete(); ar_q.delete();
+    outstanding = 0;
+    idle_cycles = 0;
+    n_aborted += n;
+    `uvm_info("AXI4_DRV", $sformatf("reset: %0d bursts aborted", n), UVM_LOW)
+    // a clocking-block drive issued on the last edge lands one output skew
+    // (#1 = 1 ns) later and could raise a VALID again: idle the bus after it
+    #2ns;
+    vif.drive_idle();
+    @(posedge vif.aresetn);
+    @(vif.drv_cb);
+    in_reset = 0;
+  endtask
+
+  local function void abort(axi4_txn t);
+    t.aborted = 1;
+    t.done    = 1;
+  endfunction
 
   // READY policy: random per cycle, plus occasional multi-cycle stalls so
   // responses pile up in the slave (smooth random READY alone left the B
@@ -77,9 +123,10 @@ class axi4_master_driver extends uvm_driver #(axi4_txn);
   task automatic dispatch();
     forever begin
       seq_item_port.get_next_item(req);
-      while (outstanding >= max_outstanding) @(vif.drv_cb);
+      while (in_reset || outstanding >= max_outstanding) @(vif.drv_cb);
       outstanding++;
-      req.done = 0;
+      req.done    = 0;
+      req.aborted = 0;
       if (req.dir == AXI4_WRITE) begin
         aw_q.push_back(req);
         w_q.push_back(req);

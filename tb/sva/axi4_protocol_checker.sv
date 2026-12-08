@@ -13,6 +13,7 @@
 //          M7 INCR does not cross 4 KB   M8 AxSIZE <= bus width
 //          M9 FIXED <= 16 beats   M10 WLAST on the last beat only
 //          M11 WSTRB only in valid byte lanes   M12 no exclusive access
+//          M13 AxCACHE is an encoding the spec defines (Table A4-5)
 //  Slave:  S1-S2 B/R payload stable until READY   S3 BID only after its
 //          last W beat   S4 RID only for an outstanding AR of that ID
 //          S5 RLAST on the last beat only   S6 no EXOKAY   S7 VALIDs low in reset
@@ -87,6 +88,12 @@ module axi4_protocol_checker #(
     if (burst == 2'b10 && (int'(a) % nb) != 0)            legal_ax = 1'b0;
     if (burst == 2'b00 && len > 8'd15)                    legal_ax = 1'b0;
     if (burst == 2'b01 && (al % 4096) + (int'(len) + 1) * nb > 4096) legal_ax = 1'b0;
+  endfunction
+
+  // AxCACHE codes defined by AXI4 Table A4-5 (others are reserved)
+  function automatic logic cache_legal(logic [3:0] c);
+    return c inside {4'b0000, 4'b0001, 4'b0010, 4'b0011, 4'b0110,
+                     4'b0111, 4'b1010, 4'b1011, 4'b1110, 4'b1111};
   endfunction
 
   //---------------------------------------------------------------------------
@@ -205,6 +212,15 @@ module axi4_protocol_checker #(
     end
   end
 
+  // +NO_SVA (mutation ablation only): every assertion in the design is
+  // switched off at time 0, to show what the scoreboard and monitor catch on
+  // their own. Regressions never use it. (make NO_SVA=1 removes the checker
+  // at compile time instead; both give the same detections.)
+  initial if ($test$plusargs("NO_SVA")) begin
+    $assertoff;
+    $display("NOTE: protocol checker assertions switched off (+NO_SVA)");
+  end
+
   //---------------------------------------------------------------------------
   // master rules
   //---------------------------------------------------------------------------
@@ -239,6 +255,9 @@ module axi4_protocol_checker #(
   M12_NO_EXCLUSIVE: assert property (@(posedge aclk) disable iff (!aresetn)
     (awvalid |-> !awlock) and (arvalid |-> !arlock))
     else $error("[AXI4-SVA] M12: exclusive access not supported by this system");
+  M13_CACHE_LEGAL: assert property (@(posedge aclk) disable iff (!aresetn)
+    (awvalid |-> cache_legal(awcache)) and (arvalid |-> cache_legal(arcache)))
+    else $error("[AXI4-SVA] M13: reserved AxCACHE encoding aw=%b ar=%b", awcache, arcache);
 
   //---------------------------------------------------------------------------
   // slave rules

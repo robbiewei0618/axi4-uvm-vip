@@ -22,8 +22,6 @@ def main() -> int:
     reg = json.loads((REG / "results.json").read_text())
     runs = reg["results"]
     full = [r for r in runs if r["test"] == "axi4_full_test"]
-    code = re.search(r"\| \*\*total\*\* \| (\d+)/(\d+) \| \*\*([\d.]+)%\*\* \| (\d+)/(\d+) \| \*\*([\d.]+)%\*\*",
-                     (REG / "summary.md").read_text())
     tests = sorted({r["test"] for r in runs})
     seeds = sorted({r["seed"] for r in runs})
 
@@ -37,36 +35,54 @@ def main() -> int:
         "",
         "| Metric | Value |",
         "|---|---|",
-        f"| Regression | **{reg['passed']} / {reg['runs']} runs pass** ({len(tests)} tests × {len(seeds)} seeds) |",
+        f"| Regression | **{reg['passed']} / {reg['runs']} runs pass** ({len(tests)} tests × {len(seeds)} seeds, "
+        "every checker on) |",
         f"| Bursts checked | **{reg['bursts_checked']:,}** |",
         f"| Read bytes checked against the memory model | **{reg['bytes_checked']:,}** "
         f"({reg['race_bytes']:,} inside read/write race windows) |",
+        f"| Read beats with more than one legal value | **{reg['race_beats']:,}** |",
+        f"| Read beats whose word was written while they waited for RREADY | **{reg['late_write_beats']:,}** "
+        "(the old window would also have accepted the later value here; the new one does not) |",
+        f"| RAM read beats matched to the exact white-box value | **{reg['whitebox_beats']:,}** "
+        f"({reg['same_clock_rw']:,} read and written on the same clock) |",
+        f"| Longest read (AR to last beat) | {reg['longest_read_ns']:,} ns (model keeps 200,000 ns of history) |",
         f"| Responses returned out of order | **{reg['rd_reordered']:,} reads, {reg['wr_reordered']:,} writes** |",
         f"| Reads with interleaved R beats | **{reg['rd_interleaved']:,}** |",
     ]
     if full:
         lines += [
             f"| Burst coverage (`axi4_full_test`) | **{cov('AXI4 burst')}** |",
+            f"| Write-strobe coverage | **{cov('AXI4 write-strobe')}** |",
+            f"| Handshake coverage (5 channels + same-clock) | **{cov('AXI4 handshake')}** |",
             f"| Read-interleave coverage | **{cov('AXI4 read-interleave')}** |",
             f"| Read/write race coverage | **{cov('Read/write race')}** |",
         ]
+    code = reg.get("code_coverage", {}).get("metrics")
     if code:
-        lines += [
-            f"| RTL line coverage (merged) | **{code.group(3)} %** ({code.group(1)}/{code.group(2)}) |",
-            f"| RTL toggle/branch points (merged) | **{code.group(6)} %** ({code.group(4)}/{code.group(5)}) |",
-        ]
+        for m in ("line", "branch", "toggle"):
+            c = code[m]
+            reach = c["points"] - c["excluded"]
+            lines.append(f"| RTL {m} coverage (merged) | raw **{c['raw_pct']:.1f} %** ({c['hit']}/{c['points']}), "
+                         f"reachable **{c['adj_pct']:.1f} %** ({c['hit']}/{reach}) |")
     if BUG.exists():
         camp = json.loads(BUG.read_text())
-        muts = {k: v for k, v in camp.items() if k != "golden"}
-        caught = sum(any(not r["passed"] for r in v) for v in muts.values())
+        muts = {k: v for k, v in camp.items() if k != "golden" and not k.startswith("_")}
+        caught = sum(any(not r["passed"] for r in v["all"]) for v in muts.values())
         dut = [k for k in muts if k.startswith("BUG_")]
         vip = [k for k in muts if k.startswith("TB_BUG_")]
-        lines.append(f"| Injected bugs detected (mutation testing) | **{caught} / {len(muts)}** "
+        sb = lambda cfg: sum(any(not r["passed"] and set(r["checkers"]) & {"MEM_SB", "MEM_SB_BEAT", "MEM_SB_WB",
+                                                                             "MEM_SB_LEGACY"} for r in v[cfg])
+                             for k, v in muts.items() if k in dut)
+        lines.append(f"| Injected bugs detected (mutation testing, every checker on) | **{caught} / {len(muts)}** "
                      f"({len(dut)} in the slave, {len(vip)} in the VIP) |")
+        lines.append(f"| Slave bugs the scoreboard catches with SVA off | legacy **{sb('legacy')}**, "
+                     f"new black-box **{sb('black-box')}**, + white-box **{sb('black+white')}** "
+                     f"(of {len(dut)}) |")
     lines += [
         "",
-        "Details: [regression summary](docs/results.md) · "
-        "[mutation campaign](docs/bug_injection.md) · [bring-up bug log](docs/bug_log.md)",
+        "Details: [regression summary](docs/results.md) · [mutation campaign](docs/bug_injection.md) · "
+        "[before / after](docs/before_after.md) · [bug log](docs/bug_log.md) · "
+        "[interview Q&A (zh-TW)](docs/interview_qa_zh_tw.md)",
         "<!-- RESULTS:END -->",
     ]
 
@@ -77,7 +93,9 @@ def main() -> int:
 
     # keep a copy of the full regression table in docs/
     (ROOT / "docs" / "results.md").write_text(
-        (REG / "summary.md").read_text().replace("# Regression `golden`", "# Regression results"))
+        (REG / "summary.md").read_text().replace("# Regression `golden`", "# Regression results")
+        + "\nBefore / after this revision: [before_after.md](before_after.md). "
+          "Raw evidence (log excerpts, coverage bins, self-tests): [evidence/](evidence/).\n")
     print("\n".join(lines))
     return 0
 

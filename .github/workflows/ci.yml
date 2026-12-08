@@ -57,10 +57,11 @@ jobs:
       fail-fast: false
       matrix:
         bug: [BUG_WRAP_MASK, BUG_FIXED_AS_INCR, BUG_NARROW_INCR, BUG_W_ORDER, BUG_B_EARLY,
-              BUG_BID, BUG_SAME_ID_ORDER, BUG_RLAST_EARLY, BUG_DECERR, TB_BUG_4K, TB_BUG_STRB]
+              BUG_BID, BUG_SAME_ID_ORDER, BUG_RLAST_EARLY, BUG_DECERR, BUG_RDATA_REFRESH,
+              BUG_TORN_READ, BUG_STALE_READ, BUG_W_DROP, BUG_R_DUP, TB_BUG_4K, TB_BUG_STRB]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-verilator
       - run: make -C sim deps > /dev/null
       - name: Mutant must FAIL the detection suite
-        run: python3 scripts/bug_hunt.py --skip-golden --bugs ${{ matrix.bug }}
+        run: python3 scripts/bug_hunt.py --skip-golden --no-report --bugs ${{ matrix.bug }}

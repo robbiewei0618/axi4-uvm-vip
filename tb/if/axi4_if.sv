@@ -60,6 +60,7 @@ interface axi4_if #(
 
   clocking mon_cb @(posedge aclk);
     default input #1step;
+    input aresetn;
     input awvalid, awready, awid, awaddr, awlen, awsize, awburst, awlock, awcache, awprot, awqos;
     input wvalid, wready, wdata, wstrb, wlast;
     input bvalid, bready, bid, bresp;

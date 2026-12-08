@@ -1,0 +1,18 @@
+# Checker self-test: +SB_WB_SELFTEST_WRITE_FIRST (white-box assumes write-before-read on the same clock)
+# Expected: FAIL, exactly on the beats read and written on the same clock (same_clock_rw).
+
+axi4_read_wait_test seed 1: 64 errors, same_clock_rw=64, result: TEST FAILED
+axi4_read_wait_test seed 2: 64 errors, same_clock_rw=64, result: TEST FAILED
+axi4_race_test seed 1: 15 errors, same_clock_rw=15, result: TEST FAILED
+axi4_race_test seed 2: 19 errors, same_clock_rw=19, result: TEST FAILED
+
+== selftest_axi4_read_wait_test_1.log: error IDs
+     20 [MEM_SB_WB]
+@ 555000: uvm_test_top.env.sb [MEM_SB_WB] word 0c04 read 04040404 (lanes 1111), expected exactly 05050505 = memory on the clock it was read (535ns): RD id=1 addr=0c04 INCR len=1 size=4B beat 0
+@ 3445000: uvm_test_top.env.sb [MEM_SB_WB] word 0c3c read 2f2f2f2f (lanes 1111), expected exactly 30303030 = memory on the clock it was read (3345ns): RD id=1 addr=0c3c INCR len=1 size=4B beat 0
+@ 74420000: uvm_test_top.env.sb [MEM_SB] read check=beat+whitebox race_beats=262 waited_beats=272 late_write_beats=123 whitebox_beats=300 same_clock_rw=64 longest_read=1400ns history=200000ns resets=0 bytes_from_before_reset=0
+== selftest_axi4_race_test_1.log: error IDs
+     15 [MEM_SB_WB]
+@ 3445000: uvm_test_top.env.sb [MEM_SB_WB] word 0910 read 41000000 (lanes 1100), expected exactly adcd0000 = memory on the clock it was read (3365ns): RD id=9 addr=0912 INCR len=4 size=2B [reordered] [interleaved] beat 0
+@ 3445000: uvm_test_top.env.sb [MEM_SB_WB] word 0914 read 00001fff (lanes 0011), expected exactly 0000484c = memory on the clock it was read (3395ns): RD id=9 addr=0912 INCR len=4 size=2B [reordered] [interleaved] beat 1
+@ 33325000: uvm_test_top.env.sb [MEM_SB] read check=beat+whitebox race_beats=381 waited_beats=397 late_write_beats=37 whitebox_beats=1160 same_clock_rw=15 longest_read=1830ns history=200000ns resets=0 bytes_from_before_reset=0

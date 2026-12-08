@@ -1,0 +1,56 @@
+== axi4_full_test seed 1
+uvm_test_top [PHASE] phase 1: directed corners
+uvm_test_top [PHASE] phase 2: random mix
+uvm_test_top [PHASE] phase 3: long bursts
+uvm_test_top.env.sb [MEM_SB_WB] same-clock read/write on word 4fc8: AR 871105ns, memory read and W accepted 883725ns, RVALID first 883735ns, handshake 883735ns; read dd000000 = before the write, after it would be 35000000
+uvm_test_top.env.sb [MEM_SB_WB] same-clock read/write on word 4fcc: AR 871105ns, memory read and W accepted 883735ns, RVALID first 883745ns, handshake 883745ns; read 000000e9 = before the write, after it would be 00000091
+uvm_test_top.env.sb [MEM_SB_WB] same-clock read/write on word 9d4c: AR 926765ns, memory read and W accepted 952285ns, RVALID first 952295ns, handshake 952295ns; read 085c3d4c = before the write, after it would be 0431727f
+uvm_test_top [PHASE] phase 4: out of order
+uvm_test_top [PHASE] phase 5: read/write race
+uvm_test_top [PHASE] phase 6: back-pressure
+uvm_test_top [PHASE] phase 7: read beats waiting for RREADY
+uvm_test_top [PHASE] phase 8: resets mid-run
+uvm_test_top.env.agent.cov [COV] AXI4 burst coverage: 100.00%
+uvm_test_top.env.agent.cov [COV] AXI4 write-strobe coverage: 100.00%
+uvm_test_top.env.agent.cov [COV] AXI4 read-interleave coverage: 100.00%
+uvm_test_top.env.agent.cov [COV_DETAIL] dir=100 burst=100 size=100 len=100 region=100 resp=100 id=100 outstanding=100 aligned=100 wraps=100 edge4k=100 reordered=100 cache=100 | x_dir_burst_size=100.0 x_burst_len=100.0 x_burst_size_align=100.0 x_dir_region_resp=100.0 x_dir_reordered=100.0 x_dir_outstanding=100.0 x_dir_cache=100.0 | strb=100 x_size_strb=100.0
+uvm_test_top.env.agent.hs_cov [COV] AXI4 handshake coverage: 100.00%
+uvm_test_top.env.agent.hs_cov [HS_COV] AW 100.0% | idle 39775, ready-first 93995, valid-wait 23525, handshake 2581 | same-clock 366, ready-first 1025, after-stall 868, back-to-back 322 | stall 1:479 2-4:199 5-8:39 9-16:41 17+:110 (max 505)
+uvm_test_top.env.agent.hs_cov [HS_COV] W  100.0% | idle 69755, ready-first 19124, valid-wait 19590, handshake 51407 | same-clock 2340, ready-first 7141, after-stall 13565, back-to-back 28361 | stall 1:9825 2-4:3521 5-8:177 9-16:37 17+:5 (max 26)
+uvm_test_top.env.agent.hs_cov [HS_COV] B  100.0% | idle 78302, ready-first 69629, valid-wait 9367, handshake 2578 | same-clock 385, ready-first 790, after-stall 1260, back-to-back 143 | stall 1:443 2-4:267 5-8:122 9-16:235 17+:193 (max 54)
+uvm_test_top.env.agent.hs_cov [HS_COV] AR 100.0% | idle 19377, ready-first 25199, valid-wait 112777, handshake 2523 | same-clock 178, ready-first 447, after-stall 1708, back-to-back 190 | stall 1:246 2-4:286 5-8:196 9-16:220 17+:760 (max 1702)
+uvm_test_top.env.agent.hs_cov [HS_COV] R  100.0% | idle 10542, ready-first 16105, valid-wait 77686, handshake 55543 | same-clock 2742, ready-first 6339, after-stall 18796, back-to-back 27666 | stall 1:10772 2-4:4561 5-8:725 9-16:1155 17+:1583 (max 105)
+uvm_test_top.env.agent.hs_cov [HS_COV] same clock 100.0% | 1 ch 70229, 2 ch 20562, 3 ch 1002, 4 ch 67, 5 ch 1 | AW+W 829, W+B 712, AR+R 1171, W+R 18249, AW+AR 213
+uvm_test_top.env.agent.mon [AXI4_MON] observed 2578 writes (155 reordered), 2520 reads (1601 reordered, 1853 interleaved), 6 dropped by reset
+uvm_test_top.env.sb [MEM_SB] checked 2578 writes, 2520 reads (55540 beats, 172005 bytes, 5593 in read/write race windows), 0 errors
+uvm_test_top.env.sb [MEM_SB] read check=beat+whitebox race_beats=1963 waited_beats=18796 late_write_beats=105 whitebox_beats=51008 same_clock_rw=59 longest_read=49750ns history=200000ns resets=2 bytes_from_before_reset=499
+uvm_test_top.env.sb [COV] Read/write race coverage: 100.00%
+
+== axi4_full_test seed 2
+uvm_test_top [PHASE] phase 1: directed corners
+uvm_test_top [PHASE] phase 2: random mix
+uvm_test_top.env.sb [MEM_SB_WB] same-clock read/write on word 9fb8: AR 97335ns, memory read and W accepted 117665ns, RVALID first 117675ns, handshake 117675ns; read 00000000 = before the write, after it would be 0000ea00
+uvm_test_top.env.sb [MEM_SB_WB] same-clock read/write on word 8f50: AR 423655ns, memory read and W accepted 425885ns, RVALID first 425895ns, handshake 425915ns; read 3bff1b66 = before the write, after it would be 29b1346c
+uvm_test_top.env.sb [MEM_SB_WB] same-clock read/write on word 2678: AR 460535ns, memory read and W accepted 460645ns, RVALID first 460655ns, handshake 460655ns; read 9ed20792 = before the write, after it would be 5892dfda
+uvm_test_top [PHASE] phase 3: long bursts
+uvm_test_top [PHASE] phase 4: out of order
+uvm_test_top [PHASE] phase 5: read/write race
+uvm_test_top [PHASE] phase 6: back-pressure
+uvm_test_top [PHASE] phase 7: read beats waiting for RREADY
+uvm_test_top [PHASE] phase 8: resets mid-run
+uvm_test_top.env.agent.cov [COV] AXI4 burst coverage: 100.00%
+uvm_test_top.env.agent.cov [COV] AXI4 write-strobe coverage: 100.00%
+uvm_test_top.env.agent.cov [COV] AXI4 read-interleave coverage: 100.00%
+uvm_test_top.env.agent.cov [COV_DETAIL] dir=100 burst=100 size=100 len=100 region=100 resp=100 id=100 outstanding=100 aligned=100 wraps=100 edge4k=100 reordered=100 cache=100 | x_dir_burst_size=100.0 x_burst_len=100.0 x_burst_size_align=100.0 x_dir_region_resp=100.0 x_dir_reordered=100.0 x_dir_outstanding=100.0 x_dir_cache=100.0 | strb=100 x_size_strb=100.0
+uvm_test_top.env.agent.hs_cov [COV] AXI4 handshake coverage: 100.00%
+uvm_test_top.env.agent.hs_cov [HS_COV] AW 100.0% | idle 38798, ready-first 76218, valid-wait 33854, handshake 2609 | same-clock 326, ready-first 993, after-stall 955, back-to-back 335 | stall 1:466 2-4:203 5-8:66 9-16:63 17+:157 (max 503)
+uvm_test_top.env.agent.hs_cov [HS_COV] W  100.0% | idle 57525, ready-first 19964, valid-wait 20360, handshake 53630 | same-clock 2501, ready-first 7524, after-stall 14072, back-to-back 29533 | stall 1:10225 2-4:3621 5-8:171 9-16:46 17+:9 (max 27)
+uvm_test_top.env.agent.hs_cov [HS_COV] B  100.0% | idle 74748, ready-first 64300, valid-wait 9824, handshake 2607 | same-clock 400, ready-first 817, after-stall 1244, back-to-back 146 | stall 1:437 2-4:264 5-8:123 9-16:207 17+:213 (max 80)
+uvm_test_top.env.agent.hs_cov [HS_COV] AR 100.0% | idle 26841, ready-first 33767, valid-wait 88375, handshake 2496 | same-clock 192, ready-first 509, after-stall 1623, back-to-back 172 | stall 1:244 2-4:274 5-8:186 9-16:223 17+:696 (max 1578)
+uvm_test_top.env.agent.hs_cov [HS_COV] R  100.0% | idle 10179, ready-first 14642, valid-wait 75935, handshake 50723 | same-clock 2482, ready-first 5586, after-stall 17517, back-to-back 25138 | stall 1:9937 2-4:4212 5-8:631 9-16:1179 17+:1558 (max 95)
+uvm_test_top.env.agent.hs_cov [HS_COV] same clock 100.0% | 1 ch 66535, 2 ch 21115, 3 ch 1018, 4 ch 59, 5 ch 2 | AW+W 859, W+B 775, AR+R 1135, W+R 18824, AW+AR 210
+uvm_test_top.env.agent.mon [AXI4_MON] observed 2607 writes (153 reordered), 2492 reads (1518 reordered, 1788 interleaved), 6 dropped by reset
+uvm_test_top.env.sb [MEM_SB] checked 2607 writes, 2492 reads (50722 beats, 160716 bytes, 6399 in read/write race windows), 0 errors
+uvm_test_top.env.sb [MEM_SB] read check=beat+whitebox race_beats=2223 waited_beats=17517 late_write_beats=98 whitebox_beats=46538 same_clock_rw=39 longest_read=48120ns history=200000ns resets=2 bytes_from_before_reset=416
+uvm_test_top.env.sb [COV] Read/write race coverage: 100.00%
+

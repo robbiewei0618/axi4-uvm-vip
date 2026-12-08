@@ -6,8 +6,9 @@
 #   make run TEST=axi4_random_test SEED=7 [NUM_TXNS=500]
 #   make run TRACE=1 WAVES=1 ...    dump waves.fst (needs liblz4-dev)
 #   make build BUG=BUG_WRAP_MASK   compile with an injected design bug
+#   make build NO_SVA=1            ... without the bound SVA checker (ablation)
 #   make lint                      Verilator -Wall lint of the RTL only
-#   make build COV=1               + line/toggle code coverage on rtl/ only
+#   make build COV=1               + line/branch/toggle code coverage on rtl/ only
 #   make cov_report COV_DIRS=...   merge .dat files -> coverage.info + summary
 #   make questa|vcs|xrun TEST=...  commercial simulators (not CI-tested)
 #
@@ -28,14 +29,16 @@ BUG       ?=
 WAVES     ?= 0
 TRACE     ?= 0
 COV       ?= 0
+NO_SVA    ?= 0
 JOBS      ?= $(shell nproc 2>/dev/null || echo 2)
 
-BUILD     := build$(if $(BUG),_$(BUG),)$(if $(filter 1,$(TRACE)),_trace,)$(if $(filter 1,$(COV)),_cov,)
+BUILD     := build$(if $(BUG),_$(BUG),)$(if $(filter 1,$(NO_SVA)),_nosva,)$(if $(filter 1,$(TRACE)),_trace,)$(if $(filter 1,$(COV)),_cov,)
 SIMV      := $(BUILD)/Vtb_top
 LOGDIR    := logs
 
 RTL_SRCS  := $(ROOT)/rtl/axi4_pkg.sv $(ROOT)/rtl/axi4_mem_slave.sv
 TB_SRCS   := $(ROOT)/tb/if/axi4_if.sv \
+             $(ROOT)/tb/if/axi4_slave_probe_if.sv \
              $(ROOT)/tb/sva/axi4_protocol_checker.sv \
              $(ROOT)/tb/vip/axi4_vip_pkg.sv \
              $(ROOT)/tb/env/axi4_env_pkg.sv \
@@ -47,10 +50,11 @@ INCDIRS   := +incdir+$(UVM_HOME) \
              +incdir+$(ROOT)/tb/env \
              +incdir+$(ROOT)/tb/seq \
              +incdir+$(ROOT)/tb/tests
-DEFINES   := +define+UVM_NO_DPI $(if $(BUG),+define+$(BUG),)
+DEFINES   := +define+UVM_NO_DPI $(if $(BUG),+define+$(BUG),) $(if $(filter 1,$(NO_SVA)),+define+NO_SVA,)
 
 VERILATOR ?= verilator
-CODE_COV  := $(if $(filter 1,$(COV)),--coverage-line --coverage-toggle $(ROOT)/sim/coverage.vlt,)
+# Verilator >= 5.054 needs --coverage-branch for if/else and ?: branch points
+CODE_COV  := $(if $(filter 1,$(COV)),--coverage-line --coverage-branch --coverage-toggle $(ROOT)/sim/coverage.vlt,)
 VFLAGS    := --binary --timing --assert --coverage-user $(CODE_COV) $(if $(filter 1,$(TRACE)),--trace-fst,) \
              -j $(JOBS) --top-module tb_top -Mdir $(BUILD) -o Vtb_top \
              -Wno-fatal -Wno-lint -Wno-style -Wno-CONSTRAINTIGN -Wno-COVERIGN \

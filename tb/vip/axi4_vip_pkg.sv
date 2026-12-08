@@ -9,5 +9,6 @@ package axi4_vip_pkg;
   `include "axi4_master_driver.sv"
   `include "axi4_monitor.sv"
   `include "axi4_coverage.sv"
+  `include "axi4_handshake_coverage.sv"
   `include "axi4_agent.sv"
 endpackage : axi4_vip_pkg

@@ -1,0 +1,42 @@
+== axi4_reset_test seed 1
+@11015000ps uvm_test_top [TEST] pulsing ARESETn for 8 clocks (bus idle)
+@11025000ps uvm_test_top.env.agent.drv [AXI4_DRV] reset: 0 bursts aborted
+@11035000ps uvm_test_top.env.agent.mon [AXI4_MON] reset: dropped 0 writes / 0 reads in flight
+@22845000ps uvm_test_top [TEST] pulsing ARESETn for 8 clocks with 8 bursts in flight
+@22855000ps uvm_test_top.env.agent.drv [AXI4_DRV] reset: 8 bursts aborted
+@22865000ps uvm_test_top.env.agent.mon [AXI4_MON] reset: dropped 1 writes / 4 reads in flight
+@26155000ps uvm_test_top [TEST] pulsing ARESETn for 8 clocks with 8 bursts in flight
+@26165000ps uvm_test_top.env.agent.drv [AXI4_DRV] reset: 8 bursts aborted
+@26175000ps uvm_test_top.env.agent.mon [AXI4_MON] reset: dropped 0 writes / 4 reads in flight
+@29975000ps uvm_test_top [TEST] pulsing ARESETn for 8 clocks with 8 bursts in flight
+@29985000ps uvm_test_top.env.agent.drv [AXI4_DRV] reset: 8 bursts aborted
+@29995000ps uvm_test_top.env.agent.mon [AXI4_MON] reset: dropped 1 writes / 3 reads in flight
+@34265000ps uvm_test_top [TEST] pulsing ARESETn for 8 clocks with 8 bursts in flight
+@34275000ps uvm_test_top.env.agent.drv [AXI4_DRV] reset: 8 bursts aborted
+@34285000ps uvm_test_top.env.agent.mon [AXI4_MON] reset: dropped 1 writes / 4 reads in flight
+@133745000ps uvm_test_top.env.agent.mon [AXI4_MON] observed 494 writes (45 reordered), 515 reads (321 reordered, 367 interleaved), 18 dropped by reset
+@133745000ps uvm_test_top.env.sb [MEM_SB] checked 494 writes, 515 reads (4754 beats, 14738 bytes, 1652 in read/write race windows), 0 errors
+@133745000ps uvm_test_top.env.sb [MEM_SB] read check=beat+whitebox race_beats=576 waited_beats=1582 late_write_beats=59 whitebox_beats=4393 same_clock_rw=25 longest_read=26800ns history=200000ns resets=5 bytes_from_before_reset=1066
+@133745000ps uvm_test_top [RESULT] *** TEST PASSED ***
+
+== axi4_reset_test seed 2
+@11345000ps uvm_test_top [TEST] pulsing ARESETn for 8 clocks (bus idle)
+@11355000ps uvm_test_top.env.agent.drv [AXI4_DRV] reset: 0 bursts aborted
+@11365000ps uvm_test_top.env.agent.mon [AXI4_MON] reset: dropped 0 writes / 0 reads in flight
+@23775000ps uvm_test_top [TEST] pulsing ARESETn for 8 clocks with 8 bursts in flight
+@23785000ps uvm_test_top.env.agent.drv [AXI4_DRV] reset: 8 bursts aborted
+@23795000ps uvm_test_top.env.agent.mon [AXI4_MON] reset: dropped 5 writes / 1 reads in flight
+@27995000ps uvm_test_top [TEST] pulsing ARESETn for 8 clocks with 8 bursts in flight
+@28005000ps uvm_test_top.env.agent.drv [AXI4_DRV] reset: 8 bursts aborted
+@28015000ps uvm_test_top.env.agent.mon [AXI4_MON] reset: dropped 8 writes / 0 reads in flight
+@31725000ps uvm_test_top [TEST] pulsing ARESETn for 8 clocks with 8 bursts in flight
+@31735000ps uvm_test_top.env.agent.drv [AXI4_DRV] reset: 8 bursts aborted
+@31745000ps uvm_test_top.env.agent.mon [AXI4_MON] reset: dropped 3 writes / 4 reads in flight
+@35085000ps uvm_test_top [TEST] pulsing ARESETn for 8 clocks with 8 bursts in flight
+@35095000ps uvm_test_top.env.agent.drv [AXI4_DRV] reset: 8 bursts aborted
+@35105000ps uvm_test_top.env.agent.mon [AXI4_MON] reset: dropped 2 writes / 4 reads in flight
+@100505000ps uvm_test_top.env.agent.mon [AXI4_MON] observed 507 writes (42 reordered), 502 reads (266 reordered, 336 interleaved), 27 dropped by reset
+@100505000ps uvm_test_top.env.sb [MEM_SB] checked 507 writes, 502 reads (3146 beats, 8748 bytes, 1780 in read/write race windows), 0 errors
+@100505000ps uvm_test_top.env.sb [MEM_SB] read check=beat+whitebox race_beats=644 waited_beats=1047 late_write_beats=67 whitebox_beats=2814 same_clock_rw=37 longest_read=13850ns history=200000ns resets=5 bytes_from_before_reset=915
+@100505000ps uvm_test_top [RESULT] *** TEST PASSED ***
+

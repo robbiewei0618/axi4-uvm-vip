@@ -19,19 +19,27 @@ Companion project: [fp32-axi4lite-uvm](https://github.com/robbiewei0618/fp32-axi
 
 | Metric | Value |
 |---|---|
-| Regression | **16 / 16 runs pass** (8 tests × 2 seeds) |
-| Bursts checked | **15,544** |
-| Read bytes checked against the memory model | **577,080** (22,159 inside read/write race windows) |
-| Responses returned out of order | **5,039 reads, 461 writes** |
-| Reads with interleaved R beats | **5,942** |
+| Regression | **20 / 20 runs pass** (10 tests × 2 seeds, every checker on) |
+| Bursts checked | **22,267** |
+| Read bytes checked against the memory model | **602,084** (29,726 inside read/write race windows) |
+| Read beats with more than one legal value | **9,849** |
+| Read beats whose word was written while they waited for RREADY | **651** (the old window would also have accepted the later value here; the new one does not) |
+| RAM read beats matched to the exact white-box value | **177,557** (331 read and written on the same clock) |
+| Longest read (AR to last beat) | 49,750 ns (model keeps 200,000 ns of history) |
+| Responses returned out of order | **6,211 reads, 617 writes** |
+| Reads with interleaved R beats | **7,247** |
 | Burst coverage (`axi4_full_test`) | **100.0 % / 100.0 % (seeds 1, 2)** |
+| Write-strobe coverage | **100.0 % / 100.0 % (seeds 1, 2)** |
+| Handshake coverage (5 channels + same-clock) | **100.0 % / 100.0 % (seeds 1, 2)** |
 | Read-interleave coverage | **100.0 % / 100.0 % (seeds 1, 2)** |
 | Read/write race coverage | **100.0 % / 100.0 % (seeds 1, 2)** |
-| RTL line coverage (merged) | **100.0 %** (248/248) |
-| RTL toggle/branch points (merged) | **92.3 %** (1551/1680) |
-| Injected bugs detected (mutation testing) | **11 / 11** (9 in the slave, 2 in the VIP) |
+| RTL line coverage (merged) | raw **100.0 %** (42/42), reachable **100.0 %** (42/42) |
+| RTL branch coverage (merged) | raw **100.0 %** (54/54), reachable **100.0 %** (54/54) |
+| RTL toggle coverage (merged) | raw **92.7 %** (1476/1592), reachable **100.0 %** (1476/1476) |
+| Injected bugs detected (mutation testing, every checker on) | **16 / 16** (14 in the slave, 2 in the VIP) |
+| Slave bugs the scoreboard catches with SVA off | legacy **12**, new black-box **14**, + white-box **14** (of 14) |
 
-Details: [regression summary](docs/results.md) · [mutation campaign](docs/bug_injection.md) · [bring-up bug log](docs/bug_log.md)
+Details: [regression summary](docs/results.md) · [mutation campaign](docs/bug_injection.md) · [before / after](docs/before_after.md) · [bug log](docs/bug_log.md) · [interview Q&A (zh-TW)](docs/interview_qa_zh_tw.md)
 <!-- RESULTS:END -->
 
 ## Highlights
@@ -47,18 +55,30 @@ Details: [regression summary](docs/results.md) · [mutation campaign](docs/bug_i
 - **Legal-by-construction stimulus** — the 4 KB rule, WRAP length/alignment and
   FIXED limits are class constraints; per-profile weights (random, short,
   race window, long) sit on selector variables.
-- **Time-window memory model** — AXI gives no ordering between reads and
-  writes, so for every byte the scoreboard accepts *exactly* the legal set:
-  the value before the AR handshake, or any value written while the read was
-  in flight. Races become checkable (and covered) instead of being avoided.
+- **Black-box + white-box read checking** — AXI gives no ordering between
+  reads and writes, so the black-box check accepts *exactly* the legal set: a
+  read beat must equal the memory state at **one** instant between the AR
+  handshake and the clock RVALID first showed that beat (whole beats, so torn
+  reads are caught; data written while a beat waits for RREADY is rejected).
+  An optional white-box check uses one probed signal, the slave's `r_launch`,
+  to know the exact clock memory was read and demands the unique value —
+  computed from the testbench's own write history and address math, never
+  from the DUT's data.
 - **Bound SVA protocol checker** — master *and* slave rules (stability, WLAST/
   RLAST position, 4 KB, WRAP legality, WSTRB byte lanes, BID/RID legality,
   liveness) driven by its own auxiliary model.
 - **Three independent implementations of the burst address math** (RTL
   iterative, VIP from the spec formulas, SVA closed form), so a shared mistake
   cannot mask a bug.
-- **Mutation testing of the DUT *and* the VIP** — 9 slave mutants and 2 VIP
-  mutants; the bound SVA catches the testbench breaking the protocol too.
+- **Per-clock handshake coverage** on all five channels (VALID/READY states,
+  how each handshake was reached, stall lengths 1 … 17+, several channels on
+  one clock), sampled outside reset.
+- **Reset in the middle of a run** — with the bus idle and with bursts in
+  flight: the driver aborts them, the monitor drops its per-ID queues, the
+  scoreboard keeps the RAM model (the slave's RAM survives ARESETn).
+- **Mutation testing of the DUT *and* the VIP** — 14 slave mutants and 2 VIP
+  mutants, run with every checker on and again with SVA off to show what the
+  scoreboard catches by itself (old vs new check).
 
 ## What the bring-up found ([docs/bug_log.md](docs/bug_log.md))
 
@@ -74,23 +94,39 @@ Details: [regression summary](docs/results.md) · [mutation campaign](docs/bug_i
   writes came back reordered, so a BID bug would barely have been exercised.
   Bursty back-pressure in the VIP plus random completion latency in the slave
   raised it 12×.
+- **Second review** (entries 5–9): the read window ended at the R handshake
+  and bytes were checked one by one (too permissive); an ignore_bins claimed
+  reads never exceed 4 outstanding, but they reach 5 on the bus; and the
+  reported "toggle/branch" figure contained no branch points, because
+  Verilator 5.054 split `--coverage-branch` out of `--coverage-line`.
 
 ## What mutation testing showed ([docs/bug_injection.md](docs/bug_injection.md))
 
-All 11 mutants are caught, and *where* they are caught is informative:
+All 16 mutants (14 in the slave, 2 in the VIP) are caught with every checker
+on. Each mutant is then re-run on the same build with **SVA switched off**, so
+the scoreboard has to catch it alone, once with the old check and once with
+the new one:
 
-- **Write-then-read-back tests are blind to symmetric address bugs.**
-  `BUG_NARROW_INCR` (narrow INCR steps by the bus width) escapes the directed
-  test: the same wrong addresses are used for the write and the read-back, so
-  the data comes back intact. It is caught only when the bytes are later read
-  with a different size or start address (random, long, race tests).
-- **Protocol-level bugs are caught at the source by SVA** (`BUG_B_EARLY`,
-  `BUG_BID` → S3, `BUG_RLAST_EARLY` → S5), long before a data mismatch would
-  surface; datapath bugs (WRAP / FIXED / narrow addressing, W ordering) by the
-  memory model.
-- **The checker guards the VIP too:** a master that crosses 4 KB
-  (`TB_BUG_4K`) or drives strobes outside the byte lanes (`TB_BUG_STRB`) is
-  flagged by M5–M9 / M11.
+- **The old scoreboard missed two real read-data bugs that the new one catches
+  on its own.** `BUG_RDATA_REFRESH` (RDATA keeps reloading while the beat waits
+  for RREADY) and `BUG_TORN_READ` (half of a write lands a clock late) pass the
+  old per-byte, handshake-bounded check in every test, although the mutants
+  changed the data the master saw 96 and 23 times. The new black-box check
+  fails both in the race and read-wait tests (`TORN READ (bytes from different
+  instants)`).
+- **The white-box check adds what a black box cannot see.** A stale read
+  buffer (`BUG_STALE_READ`) that returns a value which was legal a few clocks
+  earlier is invisible from the bus; the exact check catches it in the race
+  test where the black-box check passes.
+- **"Detected" is reported next to "exposed".** The new mutants count, in the
+  RTL, how often they fired and how often that changed what the master saw, so
+  a passing test is explained (e.g. `BUG_STALE_READ` never fires in the
+  read-wait test) rather than hidden.
+- **Write-then-read-back tests are blind to symmetric address bugs**
+  (`BUG_NARROW_INCR` escapes the directed test), **protocol bugs are caught at
+  the source by SVA** (`BUG_B_EARLY`, `BUG_BID` → S3, `BUG_RLAST_EARLY` → S5),
+  and **the checker guards the VIP too** (`TB_BUG_4K`, `TB_BUG_STRB` → M5–M9 /
+  M11; with SVA off nothing else can catch them, as expected).
 
 ## Architecture
 
@@ -104,14 +140,16 @@ flowchart LR
     subgraph AG [axi4_agent]
       SQR[sequencer] --> DRV[pipelined driver<br/>AW · W · B · AR · R threads]
       MON[monitor]
-      COV[coverage]
+      COV[burst + handshake<br/>coverage]
     end
-    SB[axi4_mem_scoreboard<br/>time-window memory model]
+    SB[axi4_mem_scoreboard<br/>black-box beat check<br/>+ white-box exact check]
+    PM[probe monitor<br/>r_launch time only]
   end
   subgraph HW [tb_top]
     IF{{axi4_if}}
     DUT[[axi4_mem_slave<br/>reorder · interleave · 4 outstanding]]
     SVA[[bound axi4_protocol_checker]]
+    PRB{{axi4_slave_probe_if}}
   end
   SEQ --> SQR
   DRV --> IF --> DUT
@@ -120,6 +158,7 @@ flowchart LR
   MON -->|write beats + time| SB
   MON --> COV
   SVA -.- DUT
+  DUT -.->|r_launch| PRB --> PM -->|read clock| SB
 ```
 
 ### The slave (`rtl/axi4_mem_slave.sv`)
@@ -144,7 +183,9 @@ flowchart LR
 | `axi4_ooo_test` | long-then-short reads on distinct IDs (overtaking), same-ID streams that must stay ordered |
 | `axi4_race_test` | concurrent reads and writes to the same 64-byte windows |
 | `axi4_backpressure_test` | 20 % READY with frequent stalls |
-| `axi4_full_test` | all of the above in one run (coverage closure) |
+| `axi4_read_wait_test` | a read and three writes to one word together, RREADY 10 %: beats wait on the bus while their word is written (every write changes all four bytes) |
+| `axi4_reset_test` | ARESETn with the bus idle, then four resets with bursts in flight; data written before a reset is read after it |
+| `axi4_full_test` | all of the above in 8 phases (coverage closure, see [docs/vplan.md](docs/vplan.md)) |
 
 ## Quick start
 
@@ -156,7 +197,7 @@ for the Verilator build steps).
 make -C sim deps                                    # pinned UVM 2020.3.1
 make -C sim run TEST=axi4_random_test SEED=3        # build (~3 min) + run
 python3 scripts/run_regression.py --seeds 3 --cov   # all tests, + RTL coverage
-python3 scripts/bug_hunt.py                         # 11 mutant builds
+python3 scripts/bug_hunt.py                         # 16 mutant builds, each run 4 ways
 make -C sim build BUG=BUG_WRAP_MASK                 # one mutant by hand
 make -C sim lint                                    # verilator -Wall on rtl/
 ```
@@ -166,23 +207,30 @@ make -C sim lint                                    # verilator -Wall on rtl/
 ```
 rtl/                     axi4_pkg, axi4_mem_slave
 tb/if/axi4_if.sv         interface with driver / monitor clocking blocks
+tb/if/axi4_slave_probe_if.sv  testbench-only r_launch probe + reset control
 tb/sva/                  axi4_protocol_checker (bound to the slave)
-tb/vip/                  axi4_txn, pipelined master driver, monitor, coverage, agent
-tb/env/                  time-window memory scoreboard, env
+tb/vip/                  axi4_txn, pipelined master driver, monitor, burst + handshake coverage, agent
+tb/env/                  memory scoreboard (black-box + white-box), probe monitor, env
 tb/seq/ tb/tests/        sequences and test library
 sim/Makefile             Verilator flow (+ Questa / VCS / Xcelium targets, not CI-tested)
-scripts/                 run_regression.py, bug_hunt.py, cov_summary.py, update_readme.py
-docs/                    vplan.md, results.md, bug_log.md, bug_injection.md
+scripts/                 run_regression.py, bug_hunt.py, cov_summary.py, func_cov_bins.py, update_readme.py
+docs/                    vplan.md, results.md, bug_log.md, bug_injection.md, interview_qa_zh_tw.md
 ```
 
 ## Design notes
 
-- **Why a time-window model?** A scoreboard that predicts exact read data must
-  either assume the slave's internal timing or forbid overlapping traffic. The
-  first is fragile, the second never tests the case where real bugs live. A
-  read of byte *b* may legally return its value at the AR handshake or any value
-  written to *b* before the R beat; the model checks membership in that set,
-  and coverage proves both "old" and "new" outcomes happened.
+- **Why a time window, and why two checks?** A scoreboard that predicts exact
+  read data must either assume the slave's internal timing or forbid
+  overlapping traffic. The black-box check assumes nothing about the slave: a
+  beat may show the memory state of any instant from the AR handshake up to the
+  clock its RVALID first rose (after that it is frozen), but one instant for the
+  whole beat. That leaves one clock a black box cannot resolve — a write on the
+  very clock the slave reads (read-before-write or write-before-read is the
+  slave's choice). The white-box check closes it for this slave with a single
+  probed time (`r_launch`) and the slave's documented read-before-write rule.
+  Timing is verified, not assumed: every beat's RVALID must rise exactly one
+  clock after its read, and a self-test that flips the same-clock rule must
+  fail on exactly the same-clock beats ([docs/vplan.md](docs/vplan.md)).
 - **Why match responses to the oldest burst of the ID?** That is the AXI4
   ordering rule, so the driver and monitor never need to know how the slave
   schedules. If a slave broke same-ID ordering, data would be attributed to
@@ -199,11 +247,18 @@ docs/                    vplan.md, results.md, bug_log.md, bug_injection.md
 - **The SVA aux model assumes the slave does not accept W data before its AW**
   (true for this slave). A general-purpose checker would need to buffer early
   W beats, as the monitor already does.
-- **The memory model is exactly as permissive as AXI.** A read overlapping an
-  in-flight write may legally return either value, so a slave that always
-  returned the older value would pass. That is correct behaviour, not a gap,
-  but it means read-after-write visibility is enforced only for write beats
-  accepted *before* the read's AR handshake.
+- **The black-box check is exactly as permissive as AXI.** A read overlapping
+  a write may legally return either value, and a write on the clock the slave
+  reads is undecidable from the bus (1 clock of tolerance). The white-box check
+  is exact but specific to this slave (`r_launch`, read-before-write); a
+  different slave needs its own probe or only the black-box check
+  (`+NO_WHITEBOX`).
+- **Writes are assumed visible from their W handshake.** The model (and this
+  slave) has no posted-write buffer; a slave that may delay visibility until
+  BRESP would need the lower window bound moved to the B handshake.
+- **Reset**: the VIP handles ARESETn with bursts in flight by aborting them
+  (sequences see `aborted`); bursts are not replayed. The RAM-retention check
+  follows this slave's spec (RAM survives reset).
 - **Questa / VCS / Xcelium targets are not exercised by CI**; only Verilator 5.054 is.
 
 ## License

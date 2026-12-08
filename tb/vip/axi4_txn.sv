@@ -83,7 +83,9 @@ class axi4_txn extends uvm_sequence_item;
 
   // monitor observations
   realtime     t_addr;
-  realtime     t_beat[$];
+  realtime     t_beat[$];          // handshake time of each beat
+  realtime     t_first_valid[$];   // reads: when RVALID first showed each beat (it may then wait for RREADY)
+  int unsigned r_beat_index[$];    // reads: global R-beat number of each beat on this bus
   realtime     t_resp;
   int unsigned outstanding_at_issue;
   bit          reordered;
@@ -91,6 +93,7 @@ class axi4_txn extends uvm_sequence_item;
 
   // completion handshake with the pipelined driver
   bit done;
+  bit aborted;     // completed by a reset, not by a response
 
   //---------------------------------------------------------------------------
   // protocol legality (always on)
@@ -109,7 +112,13 @@ class axi4_txn extends uvm_sequence_item;
     (burst == 2'b01 && end_at_4k) -> (off32 + ({24'd0, len} + 32'd1) * nb32 == 32'd4096);
     (burst != 2'b01) -> !end_at_4k;
   }
-  constraint c_attr { cache == 4'b0011; }   // QoS and PROT are free: the slave must ignore them
+  // AxCACHE: any encoding the spec defines (AXI4 Table A4-5; the reserved
+  // codes 0100, 0101, 1000, 1001, 1100, 1101 are never driven). The slave is a
+  // plain memory and must ignore it, like QoS and PROT, which are free.
+  constraint c_attr {
+    cache inside {4'b0000, 4'b0001, 4'b0010, 4'b0011, 4'b0110,
+                  4'b0111, 4'b1010, 4'b1011, 4'b1110, 4'b1111};
+  }
 
   //---------------------------------------------------------------------------
   // profiles (class-level dist only)
